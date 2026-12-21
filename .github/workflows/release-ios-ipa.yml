@@ -26,8 +26,31 @@ jobs:
         with:
           channel: 'stable'
 
+      - name: Prepare missing config files (.env and Config.xcconfig)
+        shell: bash
+        run: |
+          # Создаём .env для flutter_dotenv и секции assets в pubspec.yaml
+          if [ ! -f ".env" ]; then
+            printf "FB_APP_ID=000000000000000\n" > .env
+          fi
+
+          # Создаём Config.xcconfig из примера (или с заглушками) для Release.xcconfig и Info.plist
+          if [ ! -f "ios/Config.xcconfig" ]; then
+            if [ -f "ios/Config.xcconfig.example" ]; then
+              cp ios/Config.xcconfig.example ios/Config.xcconfig
+            else
+              printf "FB_APP_ID=000000000000000\nFB_Client_Token=000000000000000\n" > ios/Config.xcconfig
+            fi
+          fi
+
+          # Дублируем в ios/Flutter/ на случай относительного #include "Config.xcconfig"
+          if [ ! -f "ios/Flutter/Config.xcconfig" ]; then
+            cp ios/Config.xcconfig ios/Flutter/Config.xcconfig
+          fi
+
       - name: Install Flutter dependencies & CocoaPods
         run: |
+          flutter config --no-enable-swift-package-manager
           flutter pub get
           cd ios && pod install --repo-update && cd ..
 
@@ -49,22 +72,11 @@ jobs:
       - name: Build unsigned IPA
         shell: bash
         run: |
-          # Автоопределение схемы Xcode (flavor) для production-сборки
-          FLAVOR_FLAG=""
-          if [ -f "ios/Runner.xcodeproj/xcshareddata/xcschemes/production.xcscheme" ]; then
-            FLAVOR_FLAG="--flavor production"
-          elif [ -f "ios/Runner.xcodeproj/xcshareddata/xcschemes/prod.xcscheme" ]; then
-            FLAVOR_FLAG="--flavor prod"
-          fi
-
-          # Сборка iOS без подписи с явной точкой входа
           flutter build ios --release --no-codesign \
-            -t lib/main_production.dart \
-            $FLAVOR_FLAG \
+            --target=lib/main_production.dart \
             --build-name="${{ steps.ver.outputs.name }}" \
             --build-number="${{ steps.ver.outputs.number }}"
 
-          # Поиск собранного .app (на случай кастомного PRODUCT_NAME вместо Runner.app)
           APP_PATH=$(find build/ios/iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           test -n "$APP_PATH"
 
