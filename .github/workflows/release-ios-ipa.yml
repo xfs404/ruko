@@ -24,6 +24,8 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          # Фиксация Flutter 3.35.7 (Dart 3.9.2) под sdk: "^3.9.0" и совместимость с flutter_feather_icons
+          flutter-version: '3.35.7'
           channel: 'stable'
 
       - name: Prepare missing config files (.env and Config.xcconfig)
