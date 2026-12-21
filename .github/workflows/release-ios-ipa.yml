@@ -1,0 +1,73 @@
+name: Release iOS IPA
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-unsigned-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '>=3.32.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter dependencies & CocoaPods
+        run: |
+          flutter pub get
+          cd ios && pod install --repo-update && cd ..
+
+      - name: Parse version from Git tag
+        id: ver
+        shell: bash
+        run: |
+          RAW_TAG="${GITHUB_REF_NAME}"
+          if [[ ! "$RAW_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(\+([0-9]+))?$ ]]; then
+            echo "Invalid tag format: $RAW_TAG (expected vX.Y.Z or vX.Y.Z+N)"
+            exit 1
+          fi
+          VERSION_NAME="${BASH_REMATCH[1]}"
+          BUILD_NUM="${BASH_REMATCH[3]:-${GITHUB_RUN_NUMBER}}"
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "number=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
+
+      - name: Build unsigned IPA
+        shell: bash
+        run: |
+          flutter build ios --release --no-codesign \
+            --build-name="${{ steps.ver.outputs.name }}" \
+            --build-number="${{ steps.ver.outputs.number }}"
+
+          mkdir -p build/ios/ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          cd build/ios/ipa
+          zip -r "Ruko-${{ github.ref_name }}.ipa" Payload
+          rm -rf Payload
+
+      - name: Create or update GitHub Release and upload IPA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+          VER_NAME: ${{ steps.ver.outputs.name }}
+          VER_NUM: ${{ steps.ver.outputs.number }}
+        run: |
+          IPA_PATH="build/ios/ipa/Ruko-${TAG_NAME}.ipa"
+          test -f "$IPA_PATH"
+
+          if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release create "$TAG_NAME" "$IPA_PATH" \
+              --title "$TAG_NAME" \
+              --notes "Unsigned iOS IPA build for ${VER_NAME} (build ${VER_NUM})."
+          else
+            gh release upload "$TAG_NAME" "$IPA_PATH" --clobber
+          fi
